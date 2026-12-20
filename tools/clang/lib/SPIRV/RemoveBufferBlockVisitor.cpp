@@ -70,6 +70,26 @@ bool RemoveBufferBlockVisitor::visitInstruction(SpirvInstruction *inst) {
     }
   }
 
+  // OpUntypedAccessChainKHR's result is an untyped pointer, which has no
+  // pointee to inspect: it takes the storage class of its base.
+  if (auto *untypedChain = dyn_cast<SpirvUntypedAccessChainKHR>(inst)) {
+    const auto *chainType =
+        dyn_cast<UntypedPointerKHRType>(untypedChain->getResultType());
+    const SpirvType *baseType = untypedChain->getBase()->getResultType();
+    spv::StorageClass baseStorageClass = spv::StorageClass::Max;
+    if (const auto *basePtr = dyn_cast<SpirvPointerType>(baseType))
+      baseStorageClass = basePtr->getStorageClass();
+    else if (const auto *baseUntyped =
+                 dyn_cast<UntypedPointerKHRType>(baseType))
+      baseStorageClass = baseUntyped->getStorageClass();
+    if (chainType && baseStorageClass != spv::StorageClass::Max &&
+        chainType->getStorageClass() != baseStorageClass) {
+      inst->setResultType(context.getUntypedPointerKHRType(baseStorageClass));
+      inst->setStorageClass(baseStorageClass);
+    }
+    return true;
+  }
+
   // For all instructions, if the result type is a pointer pointing to a struct
   // with StorageBuffer interface, the storage class must be updated.
   const auto *instType = inst->getResultType();
