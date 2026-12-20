@@ -4221,13 +4221,57 @@ SpirvInstruction *SpirvEmitter::processRWByteAddressBufferAtomicMethods(
   // The signature of RWByteAddressBuffer atomic methods are largely:
   // void Interlocked*(in UINT dest, in UINT value);
   // void Interlocked*(in UINT dest, in UINT value, out UINT original_value);
+  // and, for the Shader Model 6.6 64-bit forms (Interlocked*64):
+  // void Interlocked*64(in UINT dest, in UINT64 value);
+  // void Interlocked*64(in UINT dest, in UINT64 value, out UINT64 original);
   using hlsl::IntrinsicOp;
 
-  // The unsigned InterlockedMin64 and InterlockedMax64 arrive as
-  // MOP_InterlockedUMin and MOP_InterlockedUMax (the unsigned_op of the
-  // intrinsic table), so the width is read from the value argument, not from
-  // the opcode.
-  const bool is64 = astContext.getTypeSize(expr->getArg(1)->getType()) == 64;
+  // The 64-bit forms share the code path of the 32-bit ones. The unsigned
+  // InterlockedMin64 and InterlockedMax64 arrive as MOP_InterlockedUMin and
+  // MOP_InterlockedUMax (the unsigned_op of the intrinsic table), so the width
+  // is read from the value argument, not from the opcode alone.
+  bool is64 = false;
+  switch (opcode) {
+  case IntrinsicOp::MOP_InterlockedAdd64:
+    opcode = IntrinsicOp::MOP_InterlockedAdd;
+    is64 = true;
+    break;
+  case IntrinsicOp::MOP_InterlockedAnd64:
+    opcode = IntrinsicOp::MOP_InterlockedAnd;
+    is64 = true;
+    break;
+  case IntrinsicOp::MOP_InterlockedOr64:
+    opcode = IntrinsicOp::MOP_InterlockedOr;
+    is64 = true;
+    break;
+  case IntrinsicOp::MOP_InterlockedXor64:
+    opcode = IntrinsicOp::MOP_InterlockedXor;
+    is64 = true;
+    break;
+  case IntrinsicOp::MOP_InterlockedMax64:
+    opcode = IntrinsicOp::MOP_InterlockedMax;
+    is64 = true;
+    break;
+  case IntrinsicOp::MOP_InterlockedMin64:
+    opcode = IntrinsicOp::MOP_InterlockedMin;
+    is64 = true;
+    break;
+  case IntrinsicOp::MOP_InterlockedExchange64:
+    opcode = IntrinsicOp::MOP_InterlockedExchange;
+    is64 = true;
+    break;
+  case IntrinsicOp::MOP_InterlockedCompareExchange64:
+    opcode = IntrinsicOp::MOP_InterlockedCompareExchange;
+    is64 = true;
+    break;
+  case IntrinsicOp::MOP_InterlockedCompareStore64:
+    opcode = IntrinsicOp::MOP_InterlockedCompareStore;
+    is64 = true;
+    break;
+  default:
+    is64 = astContext.getTypeSize(expr->getArg(1)->getType()) == 64;
+    break;
+  }
 
   const auto *object = expr->getImplicitObjectArgument();
   auto *objectInfo = loadIfAliasVarRef(object);
@@ -5771,6 +5815,15 @@ SpirvEmitter::processIntrinsicMemberCall(const CXXMemberCallExpr *expr,
   case IntrinsicOp::MOP_InterlockedExchange:
   case IntrinsicOp::MOP_InterlockedCompareExchange:
   case IntrinsicOp::MOP_InterlockedCompareStore:
+  case IntrinsicOp::MOP_InterlockedAdd64:
+  case IntrinsicOp::MOP_InterlockedAnd64:
+  case IntrinsicOp::MOP_InterlockedOr64:
+  case IntrinsicOp::MOP_InterlockedXor64:
+  case IntrinsicOp::MOP_InterlockedMax64:
+  case IntrinsicOp::MOP_InterlockedMin64:
+  case IntrinsicOp::MOP_InterlockedExchange64:
+  case IntrinsicOp::MOP_InterlockedCompareExchange64:
+  case IntrinsicOp::MOP_InterlockedCompareStore64:
     retVal = processRWByteAddressBufferAtomicMethods(opcode, expr);
     break;
   case IntrinsicOp::MOP_GetSamplePosition:
