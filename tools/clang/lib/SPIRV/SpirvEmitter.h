@@ -692,6 +692,10 @@ private:
   /// Processes the 'mad' intrinsic function.
   SpirvInstruction *processIntrinsicMad(const CallExpr *);
 
+  /// Processes the 'lerp' intrinsic function as a subtraction, a multiply and
+  /// an add, so that precise can forbid their contraction.
+  SpirvInstruction *processIntrinsicLerp(const CallExpr *);
+
   /// Processes the 'modf' intrinsic function.
   SpirvInstruction *processIntrinsicModf(const CallExpr *);
 

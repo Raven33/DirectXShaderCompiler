@@ -54,6 +54,8 @@ line upon naming the release. Refer to previous for appropriate section names.
 - `lit` now computes the specular term as `pow(n_dot_h, m)`, matching DXIL
    and possibly altering the output of shaders that made use of it. 
 - `lit`'s `half` overload no longer produces invalid SPIR-V.
+- `lerp` is now computed as `x + s * (y - x)`, matching DXIL, so `precise` and
+  `-Gis` apply to it.
 - SPIR-V debug info for mesh shader output writes now points to the
   assignment rather than to the output declaration.
 - Fixed SPIR-V mesh output writes through parenthesized expressions and
