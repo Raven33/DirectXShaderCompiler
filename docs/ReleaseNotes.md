@@ -51,6 +51,10 @@ line upon naming the release. Refer to previous for appropriate section names.
 - Partial writes, compound assignments and increments of a `RWBuffer` or
   `RWTexture` element, such as `tex[coord].x += v`, now evaluate the resource,
   coordinate and sample once, so side effects in them happen once.
+- Implemented the 64-bit `RWByteAddressBuffer` atomic methods, such as
+  `InterlockedAdd64` and `InterlockedCompareExchange64`. They require
+  `SPV_KHR_untyped_pointers`
+  [#8451](https://github.com/microsoft/DirectXShaderCompiler/issues/8451).
 - `lit` now computes the specular term as `pow(n_dot_h, m)`, matching DXIL
    and possibly altering the output of shaders that made use of it. 
 - `lit`'s `half` overload no longer produces invalid SPIR-V.

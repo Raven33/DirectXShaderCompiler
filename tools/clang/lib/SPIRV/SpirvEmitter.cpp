@@ -4647,6 +4647,54 @@ SpirvInstruction *SpirvEmitter::processRWByteAddressBufferAtomicMethods(
   // The signature of RWByteAddressBuffer atomic methods are largely:
   // void Interlocked*(in UINT dest, in UINT value);
   // void Interlocked*(in UINT dest, in UINT value, out UINT original_value);
+  // and, for the Shader Model 6.6 64-bit forms (Interlocked*64):
+  // void Interlocked*64(in UINT dest, in UINT64 value);
+  // void Interlocked*64(in UINT dest, in UINT64 value, out UINT64 original);
+  using hlsl::IntrinsicOp;
+
+  // The 64-bit forms share the code path of the 32-bit ones.
+  bool is64 = false;
+  switch (opcode) {
+  case IntrinsicOp::MOP_InterlockedAdd64:
+    opcode = IntrinsicOp::MOP_InterlockedAdd;
+    is64 = true;
+    break;
+  case IntrinsicOp::MOP_InterlockedAnd64:
+    opcode = IntrinsicOp::MOP_InterlockedAnd;
+    is64 = true;
+    break;
+  case IntrinsicOp::MOP_InterlockedOr64:
+    opcode = IntrinsicOp::MOP_InterlockedOr;
+    is64 = true;
+    break;
+  case IntrinsicOp::MOP_InterlockedXor64:
+    opcode = IntrinsicOp::MOP_InterlockedXor;
+    is64 = true;
+    break;
+  case IntrinsicOp::MOP_InterlockedMax64:
+    opcode = IntrinsicOp::MOP_InterlockedMax;
+    is64 = true;
+    break;
+  case IntrinsicOp::MOP_InterlockedMin64:
+    opcode = IntrinsicOp::MOP_InterlockedMin;
+    is64 = true;
+    break;
+  case IntrinsicOp::MOP_InterlockedExchange64:
+    opcode = IntrinsicOp::MOP_InterlockedExchange;
+    is64 = true;
+    break;
+  case IntrinsicOp::MOP_InterlockedCompareExchange64:
+    opcode = IntrinsicOp::MOP_InterlockedCompareExchange;
+    is64 = true;
+    break;
+  case IntrinsicOp::MOP_InterlockedCompareStore64:
+    opcode = IntrinsicOp::MOP_InterlockedCompareStore;
+    is64 = true;
+    break;
+  default:
+    break;
+  }
+
   const auto *object = expr->getImplicitObjectArgument();
   auto *objectInfo = loadIfAliasVarRef(object);
 
@@ -4654,34 +4702,63 @@ SpirvInstruction *SpirvEmitter::processRWByteAddressBufferAtomicMethods(
       spvBuilder.getConstantInt(astContext.UnsignedIntTy, llvm::APInt(32, 0));
   auto *offset = doExpr(expr->getArg(0));
 
-  // Right shift by 2 to convert the byte offset to uint32_t offset
+  // The type of one element of the buffer as the atomic sees it.
+  const QualType elementType =
+      is64 ? astContext.UnsignedLongLongTy : astContext.UnsignedIntTy;
+
+  // Right shift by 2 (by 3 for 64-bit forms) to convert the byte offset to an
+  // element offset.
   const auto range = expr->getSourceRange();
   auto *address = spvBuilder.createBinaryOp(
       spv::Op::OpShiftRightLogical, astContext.UnsignedIntTy, offset,
-      spvBuilder.getConstantInt(astContext.UnsignedIntTy, llvm::APInt(32, 2)),
+      spvBuilder.getConstantInt(astContext.UnsignedIntTy,
+                                llvm::APInt(32, is64 ? 3 : 2)),
       expr->getExprLoc(), range);
-  auto *ptr = spvBuilder.createAccessChain(astContext.UnsignedIntTy, objectInfo,
-                                           {zero, address},
-                                           object->getLocStart(), range);
+  SpirvInstruction *ptr = nullptr;
+  if (is64) {
+    // A RWByteAddressBuffer is an array of 32-bit unsigned integers, and
+    // logical SPIR-V has no typed pointer cast. SPV_KHR_untyped_pointers lets
+    // an access chain read the same buffer as an array of 64-bit integers.
+    const auto *ulongArray =
+        spvContext.getRuntimeArrayType(spvContext.getUIntType(64),
+                                       /* ArrayStride */ 8);
+    const auto *view64 = spvContext.getStructType(
+        {StructType::FieldInfo(ulongArray, /*fieldIndex*/ 0, /*name*/ "",
+                               /*offset*/ 0)},
+        "type.RWByteAddressBuffer.uint64", /*isReadOnly*/ false,
+        StructInterfaceType::StorageBuffer);
+    ptr = spvBuilder.createUntypedAccessChainKHR(
+        spvContext.getUntypedPointerKHRType(objectInfo->getStorageClass()),
+        view64, objectInfo, {zero, address}, object->getLocStart());
+  } else {
+    ptr = spvBuilder.createAccessChain(astContext.UnsignedIntTy, objectInfo,
+                                       {zero, address}, object->getLocStart(),
+                                       range);
+  }
 
   const bool isCompareExchange =
-      opcode == hlsl::IntrinsicOp::MOP_InterlockedCompareExchange;
+      opcode == IntrinsicOp::MOP_InterlockedCompareExchange;
   const bool isCompareStore =
-      opcode == hlsl::IntrinsicOp::MOP_InterlockedCompareStore;
+      opcode == IntrinsicOp::MOP_InterlockedCompareStore;
 
   if (isCompareExchange || isCompareStore) {
-    auto *comparator = doExpr(expr->getArg(1));
+    const Expr *comparatorExpr = expr->getArg(1);
+    const Expr *valueExpr = expr->getArg(2);
+    auto *comparator =
+        castToType(doExpr(comparatorExpr), comparatorExpr->getType(),
+                   elementType, comparatorExpr->getExprLoc(), range);
+    auto *value = castToType(doExpr(valueExpr), valueExpr->getType(),
+                             elementType, valueExpr->getExprLoc(), range);
     SpirvInstruction *originalVal = spvBuilder.createAtomicCompareExchange(
-        astContext.UnsignedIntTy, ptr, spv::Scope::Device,
+        elementType, ptr, spv::Scope::Device,
         spv::MemorySemanticsMask::MaskNone, spv::MemorySemanticsMask::MaskNone,
-        doExpr(expr->getArg(2)), comparator, expr->getCallee()->getExprLoc(),
-        range);
+        value, comparator, expr->getCallee()->getExprLoc(), range);
     if (isCompareExchange) {
       auto *resultAddress = expr->getArg(3);
       QualType resultType = resultAddress->getType();
-      if (resultType != astContext.UnsignedIntTy)
-        originalVal = castToInt(originalVal, astContext.UnsignedIntTy,
-                                resultType, expr->getArg(3)->getLocStart());
+      if (resultType != elementType)
+        originalVal = castToInt(originalVal, elementType, resultType,
+                                expr->getArg(3)->getLocStart());
       spvBuilder.createStore(doExpr(expr->getArg(3)), originalVal,
                              expr->getArg(3)->getLocStart(), range);
     }
@@ -4689,26 +4766,24 @@ SpirvInstruction *SpirvEmitter::processRWByteAddressBufferAtomicMethods(
     const Expr *value = expr->getArg(1);
     SpirvInstruction *valueInstr = doExpr(expr->getArg(1));
 
-    // Since a RWAB is represented by an array of 32-bit unsigned integers, the
+    // Since a RWAB is represented by an array of unsigned integers, the
     // destination pointee type will always be unsigned, and thus the SPIR-V
     // instruction's result type and value type must also be unsigned. The
     // signedness of the opcode is determined correctly by frontend and will
     // correctly determine the signedness of the actual operation, but the
     // necessary argument type cast will not be added by the frontend in the
     // case of a signed value.
-    valueInstr =
-        castToType(valueInstr, value->getType(), astContext.UnsignedIntTy,
-                   value->getExprLoc(), range);
+    valueInstr = castToType(valueInstr, value->getType(), elementType,
+                            value->getExprLoc(), range);
 
     SpirvInstruction *originalVal = spvBuilder.createAtomicOp(
-        translateAtomicHlslOpcodeToSpirvOpcode(opcode),
-        astContext.UnsignedIntTy, ptr, spv::Scope::Device,
-        spv::MemorySemanticsMask::MaskNone, valueInstr,
+        translateAtomicHlslOpcodeToSpirvOpcode(opcode), elementType, ptr,
+        spv::Scope::Device, spv::MemorySemanticsMask::MaskNone, valueInstr,
         expr->getCallee()->getExprLoc(), range);
     if (expr->getNumArgs() > 2) {
-      originalVal = castToType(originalVal, astContext.UnsignedIntTy,
-                               expr->getArg(2)->getType(),
-                               expr->getArg(2)->getLocStart(), range);
+      originalVal =
+          castToType(originalVal, elementType, expr->getArg(2)->getType(),
+                     expr->getArg(2)->getLocStart(), range);
       spvBuilder.createStore(doExpr(expr->getArg(2)), originalVal,
                              expr->getArg(2)->getLocStart(), range);
     }
@@ -6547,6 +6622,15 @@ SpirvEmitter::processIntrinsicMemberCall(const CXXMemberCallExpr *expr,
   case IntrinsicOp::MOP_InterlockedExchange:
   case IntrinsicOp::MOP_InterlockedCompareExchange:
   case IntrinsicOp::MOP_InterlockedCompareStore:
+  case IntrinsicOp::MOP_InterlockedAdd64:
+  case IntrinsicOp::MOP_InterlockedAnd64:
+  case IntrinsicOp::MOP_InterlockedOr64:
+  case IntrinsicOp::MOP_InterlockedXor64:
+  case IntrinsicOp::MOP_InterlockedMax64:
+  case IntrinsicOp::MOP_InterlockedMin64:
+  case IntrinsicOp::MOP_InterlockedExchange64:
+  case IntrinsicOp::MOP_InterlockedCompareExchange64:
+  case IntrinsicOp::MOP_InterlockedCompareStore64:
     retVal = processRWByteAddressBufferAtomicMethods(opcode, expr);
     break;
   case IntrinsicOp::MOP_GetSamplePosition:

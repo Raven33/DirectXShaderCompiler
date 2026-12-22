@@ -230,6 +230,17 @@ void CapabilityVisitor::addCapabilityForType(const SpirvType *type,
       addCapability(spv::Capability::PhysicalStorageBufferAddresses);
     }
   }
+  // Untyped pointer type
+  else if (const auto *untypedPtr = dyn_cast<UntypedPointerKHRType>(type)) {
+    // The other storage classes come from descriptor heaps, whose
+    // DescriptorHeapEXT capability implies UntypedPointersKHR.
+    const spv::StorageClass sc = untypedPtr->getStorageClass();
+    if (sc == spv::StorageClass::StorageBuffer ||
+        sc == spv::StorageClass::Uniform) {
+      addExtension(Extension::KHR_untyped_pointers, "untyped pointers", loc);
+      addCapability(spv::Capability::UntypedPointersKHR);
+    }
+  }
   // Struct type
   else if (const auto *structType = dyn_cast<StructType>(type)) {
     if (SpirvType::isOrContainsType<NumericalType, 16>(structType)) {
