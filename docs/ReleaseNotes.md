@@ -70,6 +70,8 @@ line upon naming the release. Refer to previous for appropriate section names.
   handling for static members accessed through mesh outputs.
 - SPIR-V mesh shaders correctly invert only Y when writing position components
   with `-fvk-invert-y`.
+- SPIR-V amplification shaders no longer copy the `groupshared` payload passed to
+  `DispatchMesh` onto itself, which was a data race between invocations.
 - SPIR-V mesh shaders correctly convert boolean vector outputs to their unsigned
   integer storage.
 
