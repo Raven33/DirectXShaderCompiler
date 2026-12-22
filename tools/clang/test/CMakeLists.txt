@@ -81,7 +81,7 @@ endif()
 # HLSL Change Begin
 # Explicitly overriding check-clang dependencies for HLSL
 set(CLANG_TEST_DEPS dxc dxa dxopt dxl dxv dxr dxcompiler clang-tblgen llvm-config opt FileCheck count not ClangUnitTests)
-if (WIN32)
+if (WIN32 AND HLSL_INCLUDE_TESTS) # LOCAL: no TAEF on this machine
 list(APPEND CLANG_TEST_DEPS
      dxc_batch ExecHLSLTests dxildll
     )
