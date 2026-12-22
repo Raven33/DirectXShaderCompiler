@@ -4652,7 +4652,10 @@ SpirvInstruction *SpirvEmitter::processRWByteAddressBufferAtomicMethods(
   // void Interlocked*64(in UINT dest, in UINT64 value, out UINT64 original);
   using hlsl::IntrinsicOp;
 
-  // The 64-bit forms share the code path of the 32-bit ones.
+  // The 64-bit forms share the code path of the 32-bit ones. The unsigned
+  // InterlockedMin64 and InterlockedMax64 arrive as MOP_InterlockedUMin and
+  // MOP_InterlockedUMax (the unsigned_op of the intrinsic table), so the width
+  // is read from the value argument, not from the opcode alone.
   bool is64 = false;
   switch (opcode) {
   case IntrinsicOp::MOP_InterlockedAdd64:
@@ -4692,6 +4695,7 @@ SpirvInstruction *SpirvEmitter::processRWByteAddressBufferAtomicMethods(
     is64 = true;
     break;
   default:
+    is64 = astContext.getTypeSize(expr->getArg(1)->getType()) == 64;
     break;
   }
 

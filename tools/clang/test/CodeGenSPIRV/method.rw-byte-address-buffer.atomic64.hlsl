@@ -72,6 +72,17 @@ void main() {
 // CHECK-NEXT:                   OpStore %ou [[res]]
   myBuffer.InterlockedXor64(16, u, ou);
 
+// Unsigned Min64/Max64.
+// CHECK:      [[ptr:%[0-9]+]] = OpUntypedAccessChainKHR %type_untyped_pointer %type_RWByteAddressBuffer_uint64 %myBuffer %uint_0
+// CHECK-NEXT: [[val:%[0-9]+]] = OpLoad %ulong %u
+// CHECK-NEXT:     {{%[0-9]+}} = OpAtomicUMin %ulong [[ptr]] %uint_1 %uint_0 [[val]]
+  myBuffer.InterlockedMin64(24, u);
+// CHECK:      [[ptr:%[0-9]+]] = OpUntypedAccessChainKHR %type_untyped_pointer %type_RWByteAddressBuffer_uint64 %myBuffer %uint_0
+// CHECK-NEXT: [[val:%[0-9]+]] = OpLoad %ulong %u
+// CHECK-NEXT: [[res:%[0-9]+]] = OpAtomicUMax %ulong [[ptr]] %uint_1 %uint_0 [[val]]
+// CHECK-NEXT:                   OpStore %ou [[res]]
+  myBuffer.InterlockedMax64(24, u, ou);
+
 // Signed Min64/Max64: the value is bitcast to the unsigned element type.
 // CHECK:      [[ptr:%[0-9]+]] = OpUntypedAccessChainKHR %type_untyped_pointer %type_RWByteAddressBuffer_uint64 %myBuffer %uint_0
 // CHECK-NEXT: [[val:%[0-9]+]] = OpLoad %long %s
