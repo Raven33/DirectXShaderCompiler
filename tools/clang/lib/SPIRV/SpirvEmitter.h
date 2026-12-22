@@ -554,6 +554,10 @@ private:
   SpirvInstruction *
   processIntrinsicFinishedCrossGroupSharing(const CXXMemberCallExpr *callExpr);
 
+  /// Processes the 'cross' intrinsic function as multiplies and a subtraction,
+  /// so that precise can forbid their contraction.
+  SpirvInstruction *processIntrinsicCross(const CallExpr *);
+
   /// Processes the 'mad' intrinsic function.
   SpirvInstruction *processIntrinsicMad(const CallExpr *);
 
