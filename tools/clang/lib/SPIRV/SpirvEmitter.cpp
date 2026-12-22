@@ -10154,7 +10154,9 @@ SpirvEmitter::processIntrinsicCallExpr(const CallExpr *callExpr) {
     INTRINSIC_OP_CASE(fma, Fma, true);
     INTRINSIC_OP_CASE(frac, Fract, true);
     INTRINSIC_OP_CASE(length, Length, false);
-    INTRINSIC_OP_CASE(lerp, FMix, true);
+  case hlsl::IntrinsicOp::IOP_lerp:
+    retVal = processIntrinsicLerp(callExpr);
+    break;
     INTRINSIC_OP_CASE(log, Log, true);
     INTRINSIC_OP_CASE(log2, Log2, true);
     INTRINSIC_OP_CASE(umax, UMax, true);
@@ -11429,6 +11431,50 @@ SpirvEmitter::processIntrinsicCross(const CallExpr *callExpr) {
   auto *rhs =
       spvBuilder.createBinaryOp(spv::Op::OpFMul, type, aZXY, bYZX, loc, range);
   return spvBuilder.createBinaryOp(spv::Op::OpFSub, type, lhs, rhs, loc, range);
+}
+
+SpirvInstruction *SpirvEmitter::processIntrinsicLerp(const CallExpr *callExpr) {
+  // Signature is: ret lerp(x, y, s)
+  // All of the above are a scalar, vector, or matrix of floats.
+  // The return value is x + s * (y - x), the same arithmetic as DXIL.
+  //
+  // This is not lowered to the GLSL extended instruction set's FMix, for the
+  // reason given in processIntrinsicCross: NoContraction would not keep the
+  // implementation from fusing the multiply and the add inside it.
+  const auto loc = callExpr->getLocStart();
+  const auto range = callExpr->getSourceRange();
+  const Expr *xExpr = callExpr->getArg(0);
+  auto *x = doExpr(xExpr);
+  auto *y = doExpr(callExpr->getArg(1));
+  auto *s = doExpr(callExpr->getArg(2));
+  if (!x || !y || !s)
+    return nullptr;
+
+  const auto lerp = [this, loc, range](QualType type, SpirvInstruction *x,
+                                       SpirvInstruction *y,
+                                       SpirvInstruction *s) {
+    auto *diff =
+        spvBuilder.createBinaryOp(spv::Op::OpFSub, type, y, x, loc, range);
+    auto *scaled =
+        spvBuilder.createBinaryOp(spv::Op::OpFMul, type, s, diff, loc, range);
+    return spvBuilder.createBinaryOp(spv::Op::OpFAdd, type, x, scaled, loc,
+                                     range);
+  };
+
+  // SPIR-V arithmetic does not take matrices: operate on each row.
+  if (isMxNMatrix(xExpr->getType())) {
+    const auto actOnEachVec = [this, loc, range, y, s, &lerp](
+                                  uint32_t index, QualType inType,
+                                  QualType outType, SpirvInstruction *xRow) {
+      auto *yRow =
+          spvBuilder.createCompositeExtract(inType, y, {index}, loc, range);
+      auto *sRow =
+          spvBuilder.createCompositeExtract(inType, s, {index}, loc, range);
+      return lerp(outType, xRow, yRow, sRow);
+    };
+    return processEachVectorInMatrix(xExpr, x, actOnEachVec, loc, range);
+  }
+  return lerp(callExpr->getType(), x, y, s);
 }
 
 SpirvInstruction *SpirvEmitter::processIntrinsicMad(const CallExpr *callExpr) {
