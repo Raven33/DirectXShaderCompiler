@@ -11248,7 +11248,9 @@ SpirvEmitter::processIntrinsicCallExpr(const CallExpr *callExpr) {
     INTRINSIC_OP_CASE(ceil, Ceil, true);
     INTRINSIC_OP_CASE(cos, Cos, true);
     INTRINSIC_OP_CASE(cosh, Cosh, true);
-    INTRINSIC_OP_CASE(cross, Cross, false);
+  case hlsl::IntrinsicOp::IOP_cross:
+    retVal = processIntrinsicCross(callExpr);
+    break;
     INTRINSIC_OP_CASE(degrees, Degrees, true);
     INTRINSIC_OP_CASE(distance, Distance, false);
     INTRINSIC_OP_CASE(determinant, Determinant, false);
@@ -12543,6 +12545,40 @@ SpirvInstruction *SpirvEmitter::processIntrinsicModf(const CallExpr *callExpr) {
   emitError("invalid argument type passed to Modf intrinsic function",
             callExpr->getExprLoc());
   return nullptr;
+}
+
+SpirvInstruction *
+SpirvEmitter::processIntrinsicCross(const CallExpr *callExpr) {
+  // Signature is: float3 cross(float3 a, float3 b)
+  // The return value is a.yzx * b.zxy - a.zxy * b.yzx.
+  //
+  // This is not lowered to the GLSL extended instruction set's Cross, because
+  // NoContraction only applies to arithmetic instructions: a precise (or
+  // IEEE-strict) cross would leave the implementation free to fuse a product
+  // into the subtraction. A fused component keeps the rounding error of one
+  // product only, so cross(a, -a) need not be zero. DXIL lowers cross to the
+  // same multiplies and subtraction, which precise protects.
+  const auto loc = callExpr->getLocStart();
+  const auto range = callExpr->getSourceRange();
+  const QualType type = callExpr->getType();
+  auto *a = doExpr(callExpr->getArg(0));
+  auto *b = doExpr(callExpr->getArg(1));
+  if (!a || !b)
+    return nullptr;
+
+  auto *aYZX =
+      spvBuilder.createVectorShuffle(type, a, a, {1, 2, 0}, loc, range);
+  auto *bZXY =
+      spvBuilder.createVectorShuffle(type, b, b, {2, 0, 1}, loc, range);
+  auto *aZXY =
+      spvBuilder.createVectorShuffle(type, a, a, {2, 0, 1}, loc, range);
+  auto *bYZX =
+      spvBuilder.createVectorShuffle(type, b, b, {1, 2, 0}, loc, range);
+  auto *lhs =
+      spvBuilder.createBinaryOp(spv::Op::OpFMul, type, aYZX, bZXY, loc, range);
+  auto *rhs =
+      spvBuilder.createBinaryOp(spv::Op::OpFMul, type, aZXY, bYZX, loc, range);
+  return spvBuilder.createBinaryOp(spv::Op::OpFSub, type, lhs, rhs, loc, range);
 }
 
 SpirvInstruction *SpirvEmitter::processIntrinsicMad(const CallExpr *callExpr) {

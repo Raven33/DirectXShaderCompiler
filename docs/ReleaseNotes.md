@@ -43,6 +43,8 @@ line upon naming the release. Refer to previous for appropriate section names.
   left when forming source windows.
 - Moved `SubpassInput` and `SubpassInputMS` into the `vk` namespace in HLSL
   202x, preserving their global names in earlier language versions.
+- `cross` is now computed with multiplies and a subtraction, matching DXIL, so
+  `precise` and `-Gis` apply to it and `cross(a, -a)` can be exactly zero.
 - `SV_CullPrimitive` as a pixel shader input is now replaced with 0, matching
   DXIL, instead of producing invalid SPIR-V.
 - Fixed invalid SPIR-V for single-component writes through
