@@ -51,6 +51,7 @@ void main(
 
 // CHECK:  OpControlBarrier %uint_2 %uint_2 %uint_264
 // CHECK:  [[e:%[0-9]+]] = OpLoad %MeshPayload %pld
+// CHECK-NOT: OpStore %pld
 // CHECK:  [[h:%[0-9]+]] = OpLoad %int %drawId
 // CHECK:  [[i:%[0-9]+]] = OpBitcast %uint [[h]]
 // CHECK:  [[j:%[0-9]+]] = OpLoad %int %drawId

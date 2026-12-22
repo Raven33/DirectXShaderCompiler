@@ -3952,6 +3952,7 @@ bool DeclResultIdMapper::createPayloadStageVars(
       featureManager.isExtensionEnabled(Extension::EXT_mesh_shader)) {
 
     SpirvVariable *varInstr = nullptr;
+    bool isGroupsharedPayload = false;
 
     // Check whether a mesh payload module variable has already been added, as
     // is the case for the groupshared payload variable parameter of
@@ -3969,6 +3970,7 @@ bool DeclResultIdMapper::createPayloadStageVars(
 
         moduleVar->setStorageClass(spv::StorageClass::TaskPayloadWorkgroupEXT);
         varInstr = moduleVar;
+        isGroupsharedPayload = true;
       }
     }
 
@@ -4008,7 +4010,9 @@ bool DeclResultIdMapper::createPayloadStageVars(
 
     if (asInput) {
       *value = spvBuilder.createLoad(type, varInstr, loc);
-    } else {
+    } else if (!isGroupsharedPayload) {
+      // The groupshared variable is the payload itself: storing its own value
+      // back from every invocation would be a data race.
       spvBuilder.createStore(varInstr, *value, loc);
     }
     return true;

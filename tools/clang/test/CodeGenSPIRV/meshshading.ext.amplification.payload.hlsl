@@ -10,6 +10,8 @@ groupshared S s;
 [numthreads(1, 1, 1)]
 void main()
 {
+// The payload is the groupshared variable, so nothing is copied into it.
+// CHECK-NOT: OpStore %s
 // CHECK: OpEmitMeshTasksEXT %uint_1 %uint_1 %uint_1 %s
 	DispatchMesh(1, 1, 1, s);
 }
